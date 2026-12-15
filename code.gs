@@ -1473,9 +1473,14 @@ function saveLineImageToDrive_(messageId) {
   const baseName = 'LINE_' + messageId;
   const extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 
-  // ใช้ไฟล์ที่เคยดาวน์โหลดไว้แล้วก่อนเสมอ
-  for (let i = 0; i < extensions.length; i++) {
-    const files = folder.getFilesByName(baseName + '.' + extensions[i]);
+  // ใช้ไฟล์ต้นฉบับหรือ preview ที่เคยดาวน์โหลดไว้แล้วก่อนเสมอ
+  const savedNames = [];
+  extensions.forEach(function (ext) {
+    savedNames.push(baseName + '.' + ext);
+    savedNames.push(baseName + '_preview.' + ext);
+  });
+  for (let i = 0; i < savedNames.length; i++) {
+    const files = folder.getFilesByName(savedNames[i]);
     if (files.hasNext()) {
       const existingFile = files.next();
       try {
