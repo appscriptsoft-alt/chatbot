@@ -1464,6 +1464,28 @@ function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToke
 function saveLineImageToDrive_(messageId) {
   if (!messageId) throw new Error('ไม่พบ LINE Message ID');
 
+  const folder = getLineInboxImageFolder_();
+  const baseName = 'LINE_' + messageId;
+
+  // 1) ค้นหาไฟล์ที่เคยบันทึกไว้ก่อน ป้องกันการดาวน์โหลดซ้ำ
+  //    และช่วยกู้กรณีไฟล์อยู่ใน Drive แล้ว แต่ ImageUrl ในชีตว่าง
+  const extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+  for (let i = 0; i < extensions.length; i++) {
+    const files = folder.getFilesByName(baseName + '.' + extensions[i]);
+    if (files.hasNext()) {
+      const existingFile = files.next();
+      try {
+        existingFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      } catch (sharingError) {
+        Logger.log('⚠️ ตั้งค่าสิทธิ์ไฟล์เดิมไม่สำเร็จ: ' + sharingError.message);
+      }
+      Logger.log('♻️ ใช้ไฟล์ภาพเดิมจาก Drive: ' + existingFile.getName());
+      return 'https://drive.google.com/uc?export=view&id=' +
+        encodeURIComponent(existingFile.getId());
+    }
+  }
+
+  // 2) ไม่พบไฟล์ใน Drive จึงลองดาวน์โหลดจาก LINE ด้วย MessageId
   const cfg = getConfig_();
   if (!cfg.channelAccessToken) throw new Error('ไม่พบ CHANNEL_ACCESS_TOKEN');
 
@@ -1477,7 +1499,7 @@ function saveLineImageToDrive_(messageId) {
 
   const status = response.getResponseCode();
   if (status !== 200) {
-    throw new Error('LINE Content API HTTP ' + status + ': ' +
+    throw new Error('ไม่พบไฟล์ใน Google Drive และ LINE Content API HTTP ' + status + ': ' +
       response.getContentText().substring(0, 300));
   }
 
@@ -1487,17 +1509,12 @@ function saveLineImageToDrive_(messageId) {
     mime.indexOf('gif') > -1 ? 'gif' :
     mime.indexOf('webp') > -1 ? 'webp' : 'jpg';
 
-  const folder = getLineInboxImageFolder_();
-  const file = folder.createFile(
-    blob.setName('LINE_' + messageId + '.' + extension)
-  );
-
+  const file = folder.createFile(blob.setName(baseName + '.' + extension));
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
   return 'https://drive.google.com/uc?export=view&id=' +
     encodeURIComponent(file.getId());
 }
-
 function getLineInboxImageFolder_() {
   const props = PropertiesService.getScriptProperties();
   const key = 'LINE_INBOX_IMAGE_FOLDER_ID';
