@@ -1494,8 +1494,8 @@ function saveLineImageToDrive_(messageId) {
 
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
-  return 'https://drive.google.com/thumbnail?id=' +
-    encodeURIComponent(file.getId()) + '&sz=w1200';
+  return 'https://drive.google.com/uc?export=view&id=' +
+    encodeURIComponent(file.getId());
 }
 
 function getLineInboxImageFolder_() {
