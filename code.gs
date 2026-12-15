@@ -88,6 +88,7 @@ function handleLineWebhook_(body) {
         const quoteToken = event.message.quoteToken || '';
         const messageId = event.message.id || '';
         let messageText = '';
+        let imageUrl = '';
 
         Logger.log('💬 Message type: ' + event.message.type + ' from: ' + senderId);
 
@@ -98,6 +99,12 @@ function handleLineWebhook_(body) {
             break;
           case 'image':
             messageText = '[รูปภาพ]';
+            try {
+              imageUrl = saveLineImageToDrive_(messageId);
+              Logger.log('🖼️ ดาวน์โหลดภาพจาก LINE สำเร็จ: ' + imageUrl);
+            } catch (imageError) {
+              Logger.log('❌ ดาวน์โหลดภาพจาก LINE ไม่สำเร็จ: ' + imageError.message);
+            }
             break;
           case 'video':
             messageText = '[วิดีโอ]';
@@ -119,7 +126,7 @@ function handleLineWebhook_(body) {
         }
 
         Logger.log('📥 กำลังบันทึกข้อความขาเข้า: userId=' + senderId + ' text=' + messageText.substring(0, 50));
-        logMessage_(senderId, profile.displayName, profile.pictureUrl, 'in', messageText, quoteToken, messageId);
+        logMessage_(senderId, profile.displayName, profile.pictureUrl, 'in', messageText, quoteToken, messageId, imageUrl);
         Logger.log('✅ บันทึกข้อความขาเข้าเรียบร้อย');
 
         if (event.message.type === 'text') {
@@ -507,7 +514,7 @@ function routeAction_(action, payload) {
       case 'getMessages':
         return getMessagesForUser(payload.userId);
       case 'replyToUser':
-        return replyToUser(payload.userId, payload.message, payload.quoteToken);
+        return replyToUser(payload.userId, payload.message, payload.quoteToken, payload.imageUrl);
       case 'syncChatHistory':
         return syncChatHistoryAllUsers_();
       default:
@@ -1384,18 +1391,23 @@ function getInboxSheet_() {
   if (!sheet) {
     Logger.log('📊 getInboxSheet_(): กำลังสร้าง Sheet "Messages"...');
     sheet = ss.insertSheet('Messages');
-    sheet.appendRow(['Timestamp', 'UserId', 'DisplayName', 'PictureUrl', 'Direction', 'Text', 'QuoteToken', 'MessageId']);
+    sheet.appendRow(['Timestamp', 'UserId', 'DisplayName', 'PictureUrl', 'Direction', 'Text', 'QuoteToken', 'MessageId', 'ImageUrl']);
     sheet.setFrozenRows(1);
-    sheet.getRange('A1:H1').setFontWeight('bold');
-    sheet.autoResizeColumns(1, 8);
     Logger.log('📊 getInboxSheet_(): สร้าง Sheet สำเร็จ');
   }
+
+  // เพิ่มคอลัมน์ ImageUrl ให้ชีตเดิมโดยไม่ลบหรือย้ายข้อมูลเดิม
+  if (!sheet.getRange(1, 9).getValue()) {
+    sheet.getRange(1, 9).setValue('ImageUrl');
+  }
+  sheet.getRange(1, 1, 1, 9).setFontWeight('bold');
+  sheet.autoResizeColumns(1, 9);
 
   Logger.log('📊 getInboxSheet_(): เสร็จสิ้น URL=' + ss.getUrl());
   return sheet;
 }
 
-function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToken, messageId) {
+function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToken, messageId, imageUrl) {
   Logger.log('📝 logMessage_(): เริ่มต้น userId=' + userId + ' dir=' + direction + ' text=' + (text ? text.substring(0, 50) : ''));
 
   try {
@@ -1424,7 +1436,8 @@ function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToke
         direction,
         text || '',
         quoteToken || '',
-        messageId || ''
+        messageId || '',
+        imageUrl || ''
       ]);
       Logger.log('✅ logMessage_(): appendRow สำเร็จ!');
     } finally {
@@ -1434,6 +1447,92 @@ function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToke
     Logger.log('❌ logMessage_(): ERROR = ' + e.message);
     Logger.log('❌ logMessage_(): stack = ' + e.stack);
   }
+}
+
+/**
+ * ดาวน์โหลดเนื้อหาภาพจาก LINE Content API แล้วเก็บในโฟลเดอร์ Google Drive
+ * หมายเหตุ: ลิงก์ที่สร้างเป็น Anyone with the link เพื่อให้หน้าเว็บแชทแสดงภาพได้
+ * ควรใช้โฟลเดอร์นี้เก็บเฉพาะภาพที่อนุญาตให้ผู้มีลิงก์เข้าถึงได้
+ */
+function saveLineImageToDrive_(messageId) {
+  if (!messageId) throw new Error('ไม่พบ LINE Message ID');
+
+  const cfg = getConfig_();
+  if (!cfg.channelAccessToken) throw new Error('ไม่พบ CHANNEL_ACCESS_TOKEN');
+
+  const contentUrl = 'https://api-data.line.me/v2/bot/message/' +
+    encodeURIComponent(messageId) + '/content';
+  const response = UrlFetchApp.fetch(contentUrl, {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + cfg.channelAccessToken },
+    muteHttpExceptions: true
+  });
+
+  const status = response.getResponseCode();
+  if (status !== 200) {
+    throw new Error('LINE Content API HTTP ' + status + ': ' +
+      response.getContentText().substring(0, 300));
+  }
+
+  const blob = response.getBlob();
+  const mime = blob.getContentType() || 'image/jpeg';
+  const extension = mime.indexOf('png') > -1 ? 'png' :
+    mime.indexOf('gif') > -1 ? 'gif' :
+    mime.indexOf('webp') > -1 ? 'webp' : 'jpg';
+
+  const folder = getLineInboxImageFolder_();
+  const file = folder.createFile(
+    blob.setName('LINE_' + messageId + '.' + extension)
+  );
+
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  return 'https://drive.google.com/thumbnail?id=' +
+    encodeURIComponent(file.getId()) + '&sz=w1200';
+}
+
+function getLineInboxImageFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const key = 'LINE_INBOX_IMAGE_FOLDER_ID';
+  const folderId = props.getProperty(key);
+
+  if (folderId) {
+    try { return DriveApp.getFolderById(folderId); }
+    catch (e) { Logger.log('⚠️ เปิดโฟลเดอร์ภาพเดิมไม่ได้: ' + e.message); }
+  }
+
+  const folder = DriveApp.createFolder('LINE Chatbot Inbox Images');
+  props.setProperty(key, folder.getId());
+  return folder;
+}
+
+/**
+ * ลองดาวน์โหลดภาพของข้อความเก่าที่มี MessageId แต่ยังไม่มี ImageUrl
+ * เรียกฟังก์ชันนี้จาก Apps Script Editor ได้โดยตรง
+ */
+function backfillInboxImages() {
+  const sheet = getInboxSheet_();
+  const values = sheet.getDataRange().getValues();
+  let successCount = 0;
+  let failedCount = 0;
+
+  for (let i = 1; i < values.length; i++) {
+    const text = String(values[i][5] || '');
+    const messageId = String(values[i][7] || '');
+    const imageUrl = String(values[i][8] || '');
+    if (text.indexOf('[รูปภาพ]') === -1 || !messageId || imageUrl) continue;
+
+    try {
+      const url = saveLineImageToDrive_(messageId);
+      sheet.getRange(i + 1, 9).setValue(url);
+      successCount++;
+    } catch (e) {
+      failedCount++;
+      Logger.log('⚠️ Backfill ภาพแถว ' + (i + 1) + ' ไม่สำเร็จ: ' + e.message);
+    }
+  }
+
+  return { success: true, downloaded: successCount, failed: failedCount };
 }
 
 function fetchUserProfileCached_(userId) {
@@ -1496,7 +1595,8 @@ function getMessagesForUser(userId) {
           direction: row[4],
           text: row[5],
           quoteToken: row[6] || '',
-          messageId: row[7] || ''
+          messageId: row[7] || '',
+          imageUrl: row[8] || ''
         };
       })
       .sort(function (a, b) { return new Date(a.timestamp) - new Date(b.timestamp); });
@@ -1541,10 +1641,15 @@ function syncChatHistoryForUser_(userId, limit) {
       let text = '';
       let direction = 'in';
       let quoteToken = '';
+      let imageUrl = '';
 
       switch (msg.type) {
         case 'text': text = msg.text; break;
-        case 'image': text = '[รูปภาพ]'; break;
+        case 'image':
+          text = '[รูปภาพ]';
+          try { imageUrl = saveLineImageToDrive_(messageId); }
+          catch (imageError) { Logger.log('⚠️ ดึงภาพย้อนหลังไม่สำเร็จ ' + messageId + ': ' + imageError.message); }
+          break;
         case 'video': text = '[วิดีโอ]'; break;
         case 'audio': text = '[ข้อความเสียง]'; break;
         case 'file': text = '[ไฟล์: ' + (msg.fileName || 'unknown') + ']'; break;
@@ -1561,7 +1666,7 @@ function syncChatHistoryForUser_(userId, limit) {
 
       if (msg.quoteToken) quoteToken = msg.quoteToken;
 
-      logMessage_(userId, profile.displayName, profile.pictureUrl, direction, text, quoteToken, messageId);
+      logMessage_(userId, profile.displayName, profile.pictureUrl, direction, text, quoteToken, messageId, imageUrl);
       syncedCount++;
     });
 
@@ -1654,17 +1759,29 @@ function syncChatHistoryTrigger_() {
   Logger.log('✅ sync เสร็จสิ้น: ' + JSON.stringify(result));
 }
 
-function replyToUser(userId, message, quoteToken) {
-  if (!userId || !message) return { success: false, error: 'userId and message are required' };
+function replyToUser(userId, message, quoteToken, imageUrl) {
+  if (!userId || (!message && !imageUrl)) {
+    return { success: false, error: 'userId and message or imageUrl are required' };
+  }
   try {
-    const messageObj = { type: 'text', text: message };
-    if (quoteToken) messageObj.quoteToken = quoteToken;
-    lineApiPost_('/message/push', {
-      to: userId,
-      messages: [messageObj]
-    });
+    const messages = [];
+    if (message) {
+      const textMessage = { type: 'text', text: message };
+      if (quoteToken) textMessage.quoteToken = quoteToken;
+      messages.push(textMessage);
+    }
+    if (imageUrl) {
+      messages.push({
+        type: 'image',
+        originalContentUrl: imageUrl,
+        previewImageUrl: imageUrl
+      });
+    }
+    lineApiPost_('/message/push', { to: userId, messages: messages });
+
     const profile = fetchUserProfileCached_(userId);
-    logMessage_(userId, profile.displayName, profile.pictureUrl, 'out', message, quoteToken || '', '');
+    logMessage_(userId, profile.displayName, profile.pictureUrl, 'out',
+      message || '[รูปภาพ]', quoteToken || '', '', imageUrl || '');
     return { success: true };
   } catch (e) {
     return { success: false, error: e.message };
