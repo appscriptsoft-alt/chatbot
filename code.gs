@@ -1383,6 +1383,51 @@ function getInboxSheet_() {
   return sheet;
 }
 
+/**
+ * เรียกใช้ด้วยตนเอง 1 ครั้งหลังอัปเดต Apps Script
+ * ตรวจสอบ/เตรียมคอลัมน์สำหรับรูปจาก LINE OA และสิทธิ์เข้าถึงโฟลเดอร์ Drive
+ */
+function setupInboxImageStorage() {
+  const sheet = getInboxSheet_();
+  const headers = ['Timestamp','UserId','DisplayName','PictureUrl','Direction','Text','QuoteToken','MessageId','Read','MarkAsReadToken','ImageFileId','ImageUrl','ImageError'];
+  // ยืนยันว่ามีคอลัมน์ A:M สำหรับข้อมูลรูปภาพ
+  if (sheet.getMaxColumns() < headers.length) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns());
+  }
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+
+  const props = PropertiesService.getScriptProperties();
+  const tokenConfigured = !!props.getProperty('CHANNEL_ACCESS_TOKEN');
+  let folderAccessible = false;
+  let folderName = '';
+  let folderError = '';
+  try {
+    const folder = DriveApp.getFolderById(INBOX_IMAGE_FOLDER_ID);
+    folderName = folder.getName();
+    folderAccessible = true;
+  } catch (e) {
+    folderError = String(e && e.message ? e.message : e);
+  }
+
+  const result = {
+    success: tokenConfigured && folderAccessible,
+    spreadsheetUrl: sheet.getParent().getUrl(),
+    sheetName: sheet.getName(),
+    headersReady: headers.every(function(h, i) {
+      return String(sheet.getRange(1, i + 1).getValue()) === h;
+    }),
+    channelAccessTokenConfigured: tokenConfigured,
+    driveFolderAccessible: folderAccessible,
+    driveFolderName: folderName,
+    driveFolderError: folderError,
+    note: 'ฟังก์ชันนี้เตรียมคอลัมน์และตรวจสิทธิ์เท่านั้น ไม่สามารถกู้คืนรูปเก่าที่ LINE ไม่เปิดให้ดาวน์โหลดแล้ว'
+  };
+  Logger.log(JSON.stringify(result));
+  return result;
+}
+
 
 function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToken, messageId, markAsReadToken, imageMeta) {
   imageMeta = imageMeta || {};
