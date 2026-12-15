@@ -295,13 +295,26 @@
 
         /* ─── Image in message ─── */
         .msg-bubble img.msg-image {
-            max-width: 200px;
-            max-height: 300px;
+            max-width: min(260px, 100%);
+            max-height: 360px;
+            width: auto;
+            height: auto;
+            object-fit: contain;
             border-radius: 10px;
-            margin-top: 4px;
+            margin-top: 8px;
             display: block;
-            cursor: pointer;
-            border: 1px solid rgba(0,0,0,0.05);
+            cursor: zoom-in;
+            border: 1px solid rgba(0,0,0,0.08);
+            background: #f7f7f7;
+        }
+        .msg-bubble .image-load-error {
+            display: inline-block;
+            margin-top: 8px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: #fff4e5;
+            color: #8a5700;
+            font-size: 12px;
         }
 
         .msg-bubble img.msg-image:hover {
@@ -1961,7 +1974,7 @@
                     <div class="msg ${m.direction === 'out' ? 'sent' : 'received'}">
                         <div class="msg-bubble">
                             ${escapeHtml(m.text)}
-                            ${m.imageUrl ? `<img src="${escapeAttr(m.imageUrl)}" class="msg-image" style="max-width:150px;max-height:200px;border-radius:8px;margin-top:4px;cursor:pointer;" onclick="window.open('${escapeAttr(m.imageUrl)}','_blank')" />` : ''}
+                            ${m.imageUrl ? `<img src="${escapeAttr(m.imageUrl)}" alt="รูปภาพจาก LINE" class="msg-image" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='&lt;span class=&quot;image-load-error&quot;&gt;ไม่สามารถโหลดรูปภาพได้&lt;/span&gt;'" onclick="window.open('${escapeAttr(m.imageUrl)}','_blank','noopener')" />` : ''}
                             <div class="timestamp">${new Date(m.timestamp).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}</div>
                             ${statusHtml}
                             ${m.direction === 'in' && m.quoteToken ? `<button class="quote-reply-btn" data-quote-token="${escapeAttr(m.quoteToken)}" data-quote-text="${escapeAttr((m.text || '').slice(0, 60))}" onclick="handleQuoteClick(this)">↩ ตอบกลับข้อความนี้</button>` : ''}
