@@ -187,6 +187,11 @@
                 .replace(/'/g, '&#39;');
         }
 
+        function getDisplayImageUrl(url) {
+            const match = String(url || '').match(/[?&]id=([^&]+)/);
+            return match ? 'https://drive.google.com/uc?export=view&id=' + match[1] : url;
+        }
+
         function showToast(msg, type = 'info') {
             toast.textContent = msg;
             toast.className = 'toast';
@@ -909,7 +914,7 @@
                     <div class="msg ${m.direction === 'out' ? 'sent' : 'received'}">
                         <div class="msg-bubble">
                             ${escapeHtml(m.text)}
-                            ${m.imageUrl ? `<img src="${escapeAttr(m.imageUrl)}" class="msg-image" style="max-width:150px;max-height:200px;border-radius:8px;margin-top:4px;cursor:pointer;" onclick="window.open('${escapeAttr(m.imageUrl)}','_blank')" />` : ''}
+                            ${m.imageUrl ? `<img src="${escapeAttr(getDisplayImageUrl(m.imageUrl))}" class="msg-image" style="max-width:150px;max-height:200px;border-radius:8px;margin-top:4px;cursor:pointer;" onclick="window.open('${escapeAttr(getDisplayImageUrl(m.imageUrl))}','_blank')" />` : ''}
                             <div class="timestamp">${new Date(m.timestamp).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}</div>
                             ${statusHtml}
                             ${m.direction === 'in' && m.quoteToken ? `<button class="quote-reply-btn" data-quote-token="${escapeAttr(m.quoteToken)}" data-quote-text="${escapeAttr((m.text || '').slice(0, 60))}" onclick="handleQuoteClick(this)">↩ ตอบกลับข้อความนี้</button>` : ''}
