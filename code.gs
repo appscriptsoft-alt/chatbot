@@ -1461,15 +1461,19 @@ function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToke
  * หมายเหตุ: ลิงก์ที่สร้างเป็น Anyone with the link เพื่อให้หน้าเว็บแชทแสดงภาพได้
  * ควรใช้โฟลเดอร์นี้เก็บเฉพาะภาพที่อนุญาตให้ผู้มีลิงก์เข้าถึงได้
  */
+/**
+ * ดึงภาพจาก LINE แล้วเก็บสำเนาใน Google Drive
+ * ลองไฟล์ต้นฉบับก่อน และลอง preview เมื่อไฟล์ต้นฉบับไม่พร้อม/หมดอายุ
+ * LINE ไม่รับประกันระยะเวลาจัดเก็บไฟล์ จึงกู้คืนได้เฉพาะที่ API ยังให้บริการ
+ */
 function saveLineImageToDrive_(messageId) {
   if (!messageId) throw new Error('ไม่พบ LINE Message ID');
 
   const folder = getLineInboxImageFolder_();
   const baseName = 'LINE_' + messageId;
-
-  // 1) ค้นหาไฟล์ที่เคยบันทึกไว้ก่อน ป้องกันการดาวน์โหลดซ้ำ
-  //    และช่วยกู้กรณีไฟล์อยู่ใน Drive แล้ว แต่ ImageUrl ในชีตว่าง
   const extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+
+  // ใช้ไฟล์ที่เคยดาวน์โหลดไว้แล้วก่อนเสมอ
   for (let i = 0; i < extensions.length; i++) {
     const files = folder.getFilesByName(baseName + '.' + extensions[i]);
     if (files.hasNext()) {
@@ -1479,42 +1483,70 @@ function saveLineImageToDrive_(messageId) {
       } catch (sharingError) {
         Logger.log('⚠️ ตั้งค่าสิทธิ์ไฟล์เดิมไม่สำเร็จ: ' + sharingError.message);
       }
-      Logger.log('♻️ ใช้ไฟล์ภาพเดิมจาก Drive: ' + existingFile.getName());
       return 'https://drive.google.com/uc?export=view&id=' +
         encodeURIComponent(existingFile.getId());
     }
   }
 
-  // 2) ไม่พบไฟล์ใน Drive จึงลองดาวน์โหลดจาก LINE ด้วย MessageId
   const cfg = getConfig_();
   if (!cfg.channelAccessToken) throw new Error('ไม่พบ CHANNEL_ACCESS_TOKEN');
 
-  const contentUrl = 'https://api-data.line.me/v2/bot/message/' +
-    encodeURIComponent(messageId) + '/content';
-  const response = UrlFetchApp.fetch(contentUrl, {
-    method: 'get',
-    headers: { Authorization: 'Bearer ' + cfg.channelAccessToken },
-    muteHttpExceptions: true
-  });
+  const baseUrl = 'https://api-data.line.me/v2/bot/message/' +
+    encodeURIComponent(messageId);
+  const endpoints = [
+    { name: 'ต้นฉบับ', url: baseUrl + '/content' },
+    { name: 'ภาพตัวอย่าง', url: baseUrl + '/content/preview' }
+  ];
+  const errors = [];
 
-  const status = response.getResponseCode();
-  if (status !== 200) {
-    throw new Error('ไม่พบไฟล์ใน Google Drive และ LINE Content API HTTP ' + status + ': ' +
-      response.getContentText().substring(0, 300));
+  for (let i = 0; i < endpoints.length; i++) {
+    let response;
+    try {
+      response = UrlFetchApp.fetch(endpoints[i].url, {
+        method: 'get',
+        headers: { Authorization: 'Bearer ' + cfg.channelAccessToken },
+        muteHttpExceptions: true
+      });
+    } catch (fetchError) {
+      errors.push(endpoints[i].name + ': ' + fetchError.message);
+      continue;
+    }
+
+    const status = response.getResponseCode();
+    if (status !== 200) {
+      let detail = '';
+      try { detail = response.getContentText().substring(0, 180); } catch (_) {}
+      errors.push(endpoints[i].name + ' HTTP ' + status + (detail ? ' ' + detail : ''));
+      continue;
+    }
+
+    const blob = response.getBlob();
+    const mime = String(blob.getContentType() || 'image/jpeg').toLowerCase();
+    if (mime.indexOf('image/') !== 0) {
+      errors.push(endpoints[i].name + ': ชนิดข้อมูลไม่ใช่รูปภาพ (' + mime + ')');
+      continue;
+    }
+
+    const extension = mime.indexOf('png') > -1 ? 'png' :
+      mime.indexOf('gif') > -1 ? 'gif' :
+      mime.indexOf('webp') > -1 ? 'webp' : 'jpg';
+
+    const file = folder.createFile(blob.setName(baseName + (i === 0 ? '' : '_preview') + '.' + extension));
+    try {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (sharingError) {
+      Logger.log('⚠️ ไม่สามารถเปิดสิทธิ์ลิงก์รูป: ' + sharingError.message);
+    }
+
+    Logger.log('🖼️ บันทึกภาพ ' + endpoints[i].name + ' ลง Drive: ' + file.getName());
+    return 'https://drive.google.com/uc?export=view&id=' +
+      encodeURIComponent(file.getId());
   }
 
-  const blob = response.getBlob();
-  const mime = blob.getContentType() || 'image/jpeg';
-  const extension = mime.indexOf('png') > -1 ? 'png' :
-    mime.indexOf('gif') > -1 ? 'gif' :
-    mime.indexOf('webp') > -1 ? 'webp' : 'jpg';
-
-  const file = folder.createFile(blob.setName(baseName + '.' + extension));
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-
-  return 'https://drive.google.com/uc?export=view&id=' +
-    encodeURIComponent(file.getId());
+  throw new Error('ไม่สามารถกู้รูปจาก LINE ได้ (' + errors.join(' | ') +
+    '). LINE อาจลบไฟล์เก่าจากระบบแล้ว หรือ MessageId/Token ไม่ถูกต้อง');
 }
+
 function getLineInboxImageFolder_() {
   const props = PropertiesService.getScriptProperties();
   const key = 'LINE_INBOX_IMAGE_FOLDER_ID';
