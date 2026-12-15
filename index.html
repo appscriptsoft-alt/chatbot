@@ -1252,6 +1252,11 @@
                 .replace(/'/g, '&#39;');
         }
 
+        function getDisplayImageUrl(url) {
+            const match = String(url || '').match(/[?&]id=([^&]+)/);
+            return match ? 'https://drive.google.com/uc?export=view&id=' + match[1] : url;
+        }
+
         function showToast(msg, type = 'info') {
             toast.textContent = msg;
             toast.className = 'toast';
@@ -1974,7 +1979,7 @@
                     <div class="msg ${m.direction === 'out' ? 'sent' : 'received'}">
                         <div class="msg-bubble">
                             ${escapeHtml(m.text)}
-                            ${m.imageUrl ? `<img src="${escapeAttr(m.imageUrl)}" alt="รูปภาพจาก LINE" class="msg-image" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='&lt;span class=&quot;image-load-error&quot;&gt;ไม่สามารถโหลดรูปภาพได้&lt;/span&gt;'" onclick="window.open('${escapeAttr(m.imageUrl)}','_blank','noopener')" />` : ''}
+                            ${m.imageUrl ? `<img src="${escapeAttr(getDisplayImageUrl(m.imageUrl))}" alt="รูปภาพจาก LINE" class="msg-image" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='&lt;span class=&quot;image-load-error&quot;&gt;ไม่สามารถโหลดรูปภาพได้&lt;/span&gt;'" onclick="window.open('${escapeAttr(getDisplayImageUrl(m.imageUrl))}','_blank','noopener')" />` : ''}
                             <div class="timestamp">${new Date(m.timestamp).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}</div>
                             ${statusHtml}
                             ${m.direction === 'in' && m.quoteToken ? `<button class="quote-reply-btn" data-quote-token="${escapeAttr(m.quoteToken)}" data-quote-text="${escapeAttr((m.text || '').slice(0, 60))}" onclick="handleQuoteClick(this)">↩ ตอบกลับข้อความนี้</button>` : ''}
