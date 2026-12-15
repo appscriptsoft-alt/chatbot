@@ -1543,6 +1543,9 @@ function getConversations() {
 /** Download image bytes from LINE and save privately in Drive. */
 function saveLineImageToDrive_(messageId) {
   if (!messageId) throw new Error('ไม่มี MessageId สำหรับดาวน์โหลดรูป');
+  // Reuse an image already saved for this MessageId (webhook retries/backfill).
+  const sheet=getInboxSheet_(); const oldRows=sheet.getDataRange().getValues();
+  for(let i=1;i<oldRows.length;i++){if(String(oldRows[i][7])===String(messageId)&&oldRows[i][10])return {fileId:String(oldRows[i][10]),url:String(oldRows[i][11]||''),reused:true};}
   const cfg=getConfig_(); if (!cfg.channelAccessToken) throw new Error('ไม่ได้ตั้งค่า CHANNEL_ACCESS_TOKEN');
   const resp=UrlFetchApp.fetch('https://api-data.line.me/v2/bot/message/'+encodeURIComponent(messageId)+'/content',{method:'get',headers:{Authorization:'Bearer '+cfg.channelAccessToken},muteHttpExceptions:true});
   const code=resp.getResponseCode(); if(code!==200) throw new Error('LINE Content API HTTP '+code+': '+resp.getContentText().slice(0,250));
