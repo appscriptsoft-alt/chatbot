@@ -1595,23 +1595,48 @@ function getMessagesForUser(userId) {
   try {
     const sheet = getInboxSheet_();
     const values = sheet.getDataRange().getValues();
-    values.shift();
-    const messages = values
-      .filter(function (row) { return row[1] === userId; })
-      .map(function (row) {
-        return {
-          timestamp: row[0],
-          direction: row[4],
-          text: row[5],
-          quoteToken: row[6] || '',
-          messageId: row[7] || '',
-          imageUrl: row[8] || '',
-          imageError: row[9] || ''
-        };
-      })
-      .sort(function (a, b) { return new Date(a.timestamp) - new Date(b.timestamp); });
+    const messages = [];
+
+    // ซ่อม URL รูปที่เคยบันทึกเป็น [รูปภาพ] แต่ ImageUrl ว่างโดยอัตโนมัติ
+    // ทำตอนเปิดห้องแชท เพื่อไม่ต้องรอให้ผู้ใช้เรียก backfillInboxImages เอง
+    for (let i = 1; i < values.length; i++) {
+      const row = values[i];
+      if (row[1] !== userId) continue;
+
+      let imageUrl = String(row[8] || '');
+      let imageError = String(row[9] || '');
+      const messageText = String(row[5] || '');
+      const messageId = String(row[7] || '');
+
+      if (!imageUrl && messageText.indexOf('[รูปภาพ]') !== -1 && messageId) {
+        try {
+          imageUrl = saveLineImageToDrive_(messageId);
+          sheet.getRange(i + 1, 9).setValue(imageUrl);
+          sheet.getRange(i + 1, 10).clearContent();
+          imageError = '';
+          Logger.log('🖼️ Auto-repair image success row=' + (i + 1) + ' messageId=' + messageId);
+        } catch (imageErr) {
+          imageError = imageErr && imageErr.message ? imageErr.message : String(imageErr);
+          sheet.getRange(i + 1, 10).setValue(imageError);
+          Logger.log('❌ Auto-repair image failed row=' + (i + 1) + ': ' + imageError);
+        }
+      }
+
+      messages.push({
+        timestamp: row[0],
+        direction: row[4],
+        text: row[5],
+        quoteToken: row[6] || '',
+        messageId: messageId,
+        imageUrl: imageUrl,
+        imageError: imageError
+      });
+    }
+
+    messages.sort(function (a, b) { return new Date(a.timestamp) - new Date(b.timestamp); });
     return { success: true, messages: messages };
   } catch (e) {
+    Logger.log('❌ getMessagesForUser error: ' + e.message + ' | ' + e.stack);
     return { success: false, error: e.message };
   }
 }
