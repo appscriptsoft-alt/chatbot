@@ -89,6 +89,7 @@ function handleLineWebhook_(body) {
         const messageId = event.message.id || '';
         let messageText = '';
         let imageUrl = '';
+        let imageErrorText = '';
 
         Logger.log('💬 Message type: ' + event.message.type + ' from: ' + senderId);
 
@@ -103,7 +104,8 @@ function handleLineWebhook_(body) {
               imageUrl = saveLineImageToDrive_(messageId);
               Logger.log('🖼️ ดาวน์โหลดภาพจาก LINE สำเร็จ: ' + imageUrl);
             } catch (imageError) {
-              Logger.log('❌ ดาวน์โหลดภาพจาก LINE ไม่สำเร็จ: ' + imageError.message);
+              imageErrorText = imageError && imageError.message ? imageError.message : String(imageError);
+              Logger.log('❌ ดาวน์โหลดภาพจาก LINE ไม่สำเร็จ: ' + imageErrorText);
             }
             break;
           case 'video':
@@ -126,7 +128,7 @@ function handleLineWebhook_(body) {
         }
 
         Logger.log('📥 กำลังบันทึกข้อความขาเข้า: userId=' + senderId + ' text=' + messageText.substring(0, 50));
-        logMessage_(senderId, profile.displayName, profile.pictureUrl, 'in', messageText, quoteToken, messageId, imageUrl);
+        logMessage_(senderId, profile.displayName, profile.pictureUrl, 'in', messageText, quoteToken, messageId, imageUrl, imageErrorText);
         Logger.log('✅ บันทึกข้อความขาเข้าเรียบร้อย');
 
         if (event.message.type === 'text') {
@@ -1391,7 +1393,7 @@ function getInboxSheet_() {
   if (!sheet) {
     Logger.log('📊 getInboxSheet_(): กำลังสร้าง Sheet "Messages"...');
     sheet = ss.insertSheet('Messages');
-    sheet.appendRow(['Timestamp', 'UserId', 'DisplayName', 'PictureUrl', 'Direction', 'Text', 'QuoteToken', 'MessageId', 'ImageUrl']);
+    sheet.appendRow(['Timestamp', 'UserId', 'DisplayName', 'PictureUrl', 'Direction', 'Text', 'QuoteToken', 'MessageId', 'ImageUrl', 'ImageError']);
     sheet.setFrozenRows(1);
     Logger.log('📊 getInboxSheet_(): สร้าง Sheet สำเร็จ');
   }
@@ -1400,14 +1402,18 @@ function getInboxSheet_() {
   if (!sheet.getRange(1, 9).getValue()) {
     sheet.getRange(1, 9).setValue('ImageUrl');
   }
-  sheet.getRange(1, 1, 1, 9).setFontWeight('bold');
-  sheet.autoResizeColumns(1, 9);
+  // เพิ่ม ImageError เป็นคอลัมน์ J เพื่อเก็บสาเหตุเมื่อดาวน์โหลดภาพไม่สำเร็จ
+  if (!sheet.getRange(1, 10).getValue()) {
+    sheet.getRange(1, 10).setValue('ImageError');
+  }
+  sheet.getRange(1, 1, 1, 10).setFontWeight('bold');
+  sheet.autoResizeColumns(1, 10);
 
   Logger.log('📊 getInboxSheet_(): เสร็จสิ้น URL=' + ss.getUrl());
   return sheet;
 }
 
-function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToken, messageId, imageUrl) {
+function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToken, messageId, imageUrl, imageError) {
   Logger.log('📝 logMessage_(): เริ่มต้น userId=' + userId + ' dir=' + direction + ' text=' + (text ? text.substring(0, 50) : ''));
 
   try {
@@ -1437,7 +1443,8 @@ function logMessage_(userId, displayName, pictureUrl, direction, text, quoteToke
         text || '',
         quoteToken || '',
         messageId || '',
-        imageUrl || ''
+        imageUrl || '',
+        imageError || ''
       ]);
       Logger.log('✅ logMessage_(): appendRow สำเร็จ!');
     } finally {
@@ -1525,9 +1532,11 @@ function backfillInboxImages() {
     try {
       const url = saveLineImageToDrive_(messageId);
       sheet.getRange(i + 1, 9).setValue(url);
+      sheet.getRange(i + 1, 10).clearContent();
       successCount++;
     } catch (e) {
       failedCount++;
+      sheet.getRange(i + 1, 10).setValue(e && e.message ? e.message : String(e));
       Logger.log('⚠️ Backfill ภาพแถว ' + (i + 1) + ' ไม่สำเร็จ: ' + e.message);
     }
   }
@@ -1596,7 +1605,8 @@ function getMessagesForUser(userId) {
           text: row[5],
           quoteToken: row[6] || '',
           messageId: row[7] || '',
-          imageUrl: row[8] || ''
+          imageUrl: row[8] || '',
+          imageError: row[9] || ''
         };
       })
       .sort(function (a, b) { return new Date(a.timestamp) - new Date(b.timestamp); });
@@ -1642,13 +1652,17 @@ function syncChatHistoryForUser_(userId, limit) {
       let direction = 'in';
       let quoteToken = '';
       let imageUrl = '';
+      let imageErrorText = '';
 
       switch (msg.type) {
         case 'text': text = msg.text; break;
         case 'image':
           text = '[รูปภาพ]';
           try { imageUrl = saveLineImageToDrive_(messageId); }
-          catch (imageError) { Logger.log('⚠️ ดึงภาพย้อนหลังไม่สำเร็จ ' + messageId + ': ' + imageError.message); }
+          catch (imageError) {
+            imageErrorText = imageError && imageError.message ? imageError.message : String(imageError);
+            Logger.log('⚠️ ดึงภาพย้อนหลังไม่สำเร็จ ' + messageId + ': ' + imageErrorText);
+          }
           break;
         case 'video': text = '[วิดีโอ]'; break;
         case 'audio': text = '[ข้อความเสียง]'; break;
@@ -1666,7 +1680,7 @@ function syncChatHistoryForUser_(userId, limit) {
 
       if (msg.quoteToken) quoteToken = msg.quoteToken;
 
-      logMessage_(userId, profile.displayName, profile.pictureUrl, direction, text, quoteToken, messageId, imageUrl);
+      logMessage_(userId, profile.displayName, profile.pictureUrl, direction, text, quoteToken, messageId, imageUrl, imageErrorText);
       syncedCount++;
     });
 
