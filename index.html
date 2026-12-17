@@ -1903,18 +1903,6 @@
             }
         }
 
-        const _privateLineImageCache = {};
-        async function loadPrivateLineImage(img) {
-            const messageId = img && img.getAttribute('data-line-message-id');
-            if (!messageId || img.dataset.loading === '1') return;
-            if (_privateLineImageCache[messageId]) { img.src=_privateLineImageCache[messageId]; img.style.display='block'; img.onclick=()=>window.open(_privateLineImageCache[messageId],'_blank'); return; }
-            img.dataset.loading='1';
-            try {
-                const result=await callGas('getInboxImage',{messageId:messageId});
-                if(!result.success||!result.dataUrl){img.outerHTML='<div class="image-load-error">รูปภาพยังไม่พร้อมแสดง</div>';return;}
-                _privateLineImageCache[messageId]=result.dataUrl;img.src=result.dataUrl;img.style.display='block';img.onclick=()=>window.open(result.dataUrl,'_blank');
-            } catch(e){img.outerHTML='<div class="image-load-error">โหลดรูปภาพไม่สำเร็จ</div>';}
-        }
         /* ─── Thread ─── */
         async function openThread(userId, displayName, pictureUrl) {
             currentThreadUserId = userId;
@@ -1973,7 +1961,7 @@
                     <div class="msg ${m.direction === 'out' ? 'sent' : 'received'}">
                         <div class="msg-bubble">
                             ${escapeHtml(m.text)}
-                            ${m.imageFileId ? '<img data-line-message-id="' + escapeAttr(m.messageId) + '" class="msg-image line-private-image" alt="รูปภาพจาก LINE" style="max-width:150px;max-height:200px;border-radius:8px;margin-top:4px;cursor:pointer;display:none;" />' : (m.imageUrl ? '<img src="' + escapeAttr(m.imageUrl) + '" class="msg-image" alt="รูปภาพ" style="max-width:150px;max-height:200px;border-radius:8px;margin-top:4px;cursor:pointer;" />' : (m.imageError ? '<div class="image-load-error">ไม่สามารถดึงรูปได้: ' + escapeHtml(m.imageError) + '</div>' : ''))}
+                            ${m.imageUrl ? `<img src="${escapeAttr(m.imageUrl)}" class="msg-image" style="max-width:150px;max-height:200px;border-radius:8px;margin-top:4px;cursor:pointer;" onclick="window.open('${escapeAttr(m.imageUrl)}','_blank')" />` : ''}
                             <div class="timestamp">${new Date(m.timestamp).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}</div>
                             ${statusHtml}
                             ${m.direction === 'in' && m.quoteToken ? `<button class="quote-reply-btn" data-quote-token="${escapeAttr(m.quoteToken)}" data-quote-text="${escapeAttr((m.text || '').slice(0, 60))}" onclick="handleQuoteClick(this)">↩ ตอบกลับข้อความนี้</button>` : ''}
@@ -1982,7 +1970,6 @@
                 `;
                 }).join('');
                 container.scrollTop = container.scrollHeight;
-                container.querySelectorAll('img.line-private-image[data-line-message-id]').forEach(img => loadPrivateLineImage(img));
                 // สมบูรณ์: ถ้ามีข้อความ in ยังไม่อ่านค้างอยู่ขณะที่เปิด thread อยู่ ให้ auto-mark ทันที (ไม่ต้องปิดเปิดใหม่)
                 const hasUnreadIn = data.messages.some(m => m.direction === 'in' && !m.isRead);
                 const unreadCnt = data.unreadCount || data.messages.filter(m=>m.direction==='in' && !m.isRead).length;
